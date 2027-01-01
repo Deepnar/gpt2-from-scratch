@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Model checkpoints and weights
+*.pt
+*.pth
+*.ckpt
+*.pkl
+*.safetensors
+
+# Training outputs
+out/
+checkpoints/
+runs/
+
+# Dataset files
+data/*.txt
+data/*.bin
+data/*.npy
+data/*.npz
+
+# Experiment tracking
+wandb/
+
+# Environment variables / secrets
+.env
+.env.*
+
+# OS
+.DS_Store
