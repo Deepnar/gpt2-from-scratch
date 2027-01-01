@@ -131,12 +131,47 @@ class GPT(nn.Module):
 
         return model
 
+device = "cpu"
+if torch.cuda.is_available():
+    device = "cuda"
+elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+    device = "mps"
+print(f"using device: {device}")
+
+import tiktoken
+enc = tiktoken.get_encoding('gpt2')
+with open('input.txt', 'r') as f:
+    text = f.read()
+text = text[:1000]
+tokens = enc.encode(text)
+B, T = 4, 32
+buf = torch.tensor(tokens[:B*T + 1])
+x = buf[:-1].view(B, T).to(device)
+y = buf[1:].view(B, T).to(device)
+
+model = GPT(GPTConfig())
+model.to(device)
+# logits, loss = model(x, y)
+
+optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
+for i in range(50):
+    optimizer.zero_grad()
+    logits, loss = model(x,y)
+    loss.backward()
+    optimizer.step()
+    print(f"step: {i}, loss: {loss.item()}")
+
+import sys; sys.exit(0)
+
+
+
+
+
+
 num_return_sequences =5
 max_length = 30
 
 model = GPT.from_pretrained('gpt2')
-model.eval()
-model.to('cuda')
 
 import tiktoken
 
@@ -144,7 +179,7 @@ enc=tiktoken.get_encoding('gpt2')
 tokens = enc.encode("hello, I'm a language model,")
 tokens = torch.tensor(tokens, dtype=torch.long)
 tokens = tokens.unsqueeze(0).repeat(num_return_sequences,1)
-x=tokens.to('cuda')
+x=tokens.to(device)
 
 torch.manual_seed(42)
 torch.cuda.manual_seed(42)
