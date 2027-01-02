@@ -25,6 +25,7 @@ data/*.txt
 data/*.bin
 data/*.npy
 data/*.npz
+edu_fineweb10B/
 
 # Experiment tracking
 wandb/

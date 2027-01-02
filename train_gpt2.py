@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import tiktoken
+import numpy as np
 import torch
 import torch.distributed as dist
 from torch.distributed import destroy_process_group, init_process_group
@@ -210,23 +211,32 @@ class GPT(nn.Module):
         )
         return optimizer
 
+def load_tokens(filename):
+    npt = np.load(filename)
+    ptt = torch.tensor(npt, dtype=torch.long)
+    return ptt
 
 class DataLoaderLite:
 
-    def __init__(self, B, T, process_rank, num_processes, master_process=True):
+    def __init__(self, B, T, process_rank, num_processes, split, master_process=True):
         self.B = B
         self.T = T
         self.process_rank = process_rank
         self.num_processes = num_processes
 
-        with open('input.txt', 'r') as f:
-            text = f.read()
-        enc = tiktoken.get_encoding('gpt2')
-        tokens = enc.encode(text)
-        self.tokens = torch.tensor(tokens)
-        if master_process:
-            print(f"loaded {len(self.tokens)} tokens")
+        assert split in {'train', 'val'}
 
+        data_root = "edu_fineweb10B"
+        shards = os.listdir(data_root)
+        shards = [s for s in shards if split in s and s.endswith('.npy')]
+        shards = sorted(shards)
+        shards = [os.path.join(data_root, s) for s in shards]
+        self.shards = shards
+        assert len(shards) > 0, f"no shards found for split {split}"
+        if master_process:
+            print(f"found {len(shards)} shards for split {split}")
+        self.current_shard = 0
+        self.tokens = load_tokens(self.shards[self.current_shard])
         self.current_position = self.B * self.T * self.process_rank
 
     def next_batch(self):
@@ -239,7 +249,9 @@ class DataLoaderLite:
             self.current_position + (B * T * self.num_processes + 1)
             > len(self.tokens)
         ):
-            self.current_position = self.B * self.T * self.process_rank
+            self.current_shard = (self.current_shard + 1) % len(self.shards)
+            self.tokens = load_tokens(self.shards[self.current_shard])
+            self.current_position = B * T * self.process_rank
         return x, y
 
 
@@ -287,6 +299,7 @@ train_loader = DataLoaderLite(
     T=T,
     process_rank=ddp_rank,
     num_processes=ddp_world_size,
+    split="train",
     master_process=master_process,
 )
 
@@ -301,9 +314,8 @@ raw_model = model.module if ddp else model
 
 max_lr = 6e-4
 min_lr = max_lr * 0.1
-warmup_steps = 10
-max_steps = 50
-
+warmup_steps = 715
+max_steps = 19073
 
 def get_lr(it):
     if it < warmup_steps:
@@ -353,9 +365,8 @@ for step in range(max_steps):
     )
     tokens_per_sec = tokens_processed / dt
     if master_process:
-        print(
-            f"step {step:4d} | loss: {loss_accum.item():.6f} | lr {lr:.4e} | norm: {norm:.4f} | dt: {dt*1000:.2f}ms | tok/sec: {tokens_per_sec:.2f}"
-        )
+        print(f"step {step:5d} | loss: {loss_accum.item():.6f} | lr {lr:.4e} | norm: {norm:.4f} | dt: {dt*1000:.2f}ms | tok/sec: {tokens_per_sec:.2f}")
+        
 
 if ddp:
     destroy_process_group()
